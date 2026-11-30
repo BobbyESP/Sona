@@ -14,4 +14,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.bundles.coroutines)
     implementation(libs.koin.android)
+    testImplementation(libs.junit)
 }

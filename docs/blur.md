@@ -18,8 +18,11 @@ only: nothing in it names Sona.
   | Level | When | What blurs |
   |---|---|---|
   | `Off` | below Android 12, Android Go, battery saver, a hot phone (thermal *severe*), or the user's choice | nothing: a frosted surface is its container color at 96 %, a halo and out-of-focus draw nothing |
-  | `Reduced` | under 3 GB of memory, a warm phone (thermal *moderate*), the system's window blur off, or the user's choice | frosted surfaces only, at Haze's lowest input resolution |
+  | `Reduced` | under 3 GB of memory, a warm phone (thermal *moderate*), the system's window blur off, or the user's choice | frosted surfaces only, at Haze's lowest input resolution, with the container color at 96 % beneath the frost |
   | `Full` | otherwise | everything, at Haze's balanced resolution |
+
+  `frosted` draws that 96 % color itself. Haze's fallback color cannot stand in for it: with no
+  source recorded, as at `Off`, Haze skips its whole effect, and the surface would be transparent.
 
   `rememberDeviceBlurLevel()` listens for battery saver, the thermal status and the system's window
   blur setting while the theme is shown, so the level changes as the phone does.

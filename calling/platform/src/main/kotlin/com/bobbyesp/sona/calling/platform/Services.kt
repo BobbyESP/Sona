@@ -21,14 +21,19 @@ import com.bobbyesp.sona.calling.domain.Call
 import com.bobbyesp.sona.calling.domain.CallCoordinator
 import com.bobbyesp.sona.calling.domain.CallForeground
 import com.bobbyesp.sona.calling.domain.CallState
+import com.bobbyesp.sona.core.model.AccountId
 import com.bobbyesp.sona.core.model.CallId
 import com.bobbyesp.sona.core.model.settings.CallSettings
 import com.bobbyesp.sona.core.model.settings.SettingsStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -43,42 +48,67 @@ private const val TAG = "SonaServices"
  * Its type is `phoneCall`, plus `microphone` once a call was dialed or answered, plus `camera`
  * while one is in use. Android may refuse the last two: the call goes on without them
  * (docs/calling.md).
+ *
+ * **A ringing call is posted once** ([mustPost]): posting it again can stop its ringtone. So the
+ * first post is complete, with the account's name, and the calls are followed only after it.
  */
 class CallService : LifecycleService(), KoinComponent {
     private val coordinator: CallCoordinator by inject()
-    private val accounts: AccountsRepository by inject()
+    private val services: ServiceController by inject()
     private val notifications: CallNotifications by inject()
 
     private var shownId: Int? = null
+    private var posted: PostedCall? = null
+    private var following = false
 
     override fun onCreate() {
         super.onCreate()
         notifications.ensureChannels()
-        lifecycleScope.launch {
-            combine(coordinator.calls, coordinator.foreground, accounts.accounts) {
-                    calls,
-                    foreground,
-                    all ->
-                    Triple(calls, foreground, all)
-                }
-                .collect { (calls, foreground, all) ->
-                    val call = calls.mostImportant()
-                    if (call == null) {
-                        stop()
-                    } else {
-                        val label = all.firstOrNull { it.id == call.account }?.label
-                        val uses = foreground as? CallForeground.Calls
-                        show(call, label, uses?.microphone == true, uses?.camera == true)
-                    }
-                }
-        }
     }
 
+    /** Every start must be answered with a notification, so this one is always posted. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        val call = coordinator.calls.value.mostImportant()
-        if (call == null) stop() else show(call, null, microphone = false, camera = false)
+        update(
+            coordinator.calls.value,
+            coordinator.foreground.value,
+            services.labels.value,
+            required = true,
+        )
+        if (!following) {
+            following = true
+            lifecycleScope.launch {
+                combine(coordinator.calls, coordinator.foreground, services.labels, ::Triple)
+                    .collect { (calls, foreground, labels) ->
+                        update(calls, foreground, labels, required = false)
+                    }
+            }
+        }
         return START_NOT_STICKY
+    }
+
+    private fun update(
+        calls: List<Call>,
+        foreground: CallForeground,
+        labels: Map<AccountId, String>,
+        required: Boolean,
+    ) {
+        val call = calls.mostImportant()
+        if (call == null) {
+            stop()
+            return
+        }
+        val uses = foreground as? CallForeground.Calls
+        val next =
+            PostedCall(
+                id = call.id,
+                ringing = call.state == CallState.Incoming,
+                microphone = uses?.microphone == true,
+                camera = uses?.camera == true,
+            )
+        if (!required && !mustPost(posted, next)) return
+        show(call, call.account?.let { labels[it] }, next.microphone, next.camera)
+        posted = next
     }
 
     private fun show(call: Call, accountLabel: String?, microphone: Boolean, camera: Boolean) {
@@ -109,6 +139,7 @@ class CallService : LifecycleService(), KoinComponent {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         shownId?.let(notifications::cancel)
         shownId = null
+        posted = null
         stopSelf()
     }
 
@@ -126,6 +157,35 @@ class CallService : LifecycleService(), KoinComponent {
             ?: lastOrNull { !it.isOver }
             ?: lastOrNull()
 }
+
+/** What [CallService] last posted of a call, as far as posting it again goes. */
+internal data class PostedCall(
+    val id: CallId,
+    val ringing: Boolean,
+    val microphone: Boolean,
+    val camera: Boolean,
+)
+
+/**
+ * Whether [next] has to be posted after [last]. A call that goes on ringing is not, whatever else
+ * changes of it (its audio routes do, as soon as Telecom has it): Android mutes an app that alerts
+ * again within a second, and a muted update of an insistent notification **stops the ringtone and
+ * the vibration it was playing**. `setOnlyAlertOnce` mutes updates too, and so stops them the same
+ * way. Only other foreground types, which take a new `startForeground`, are worth that risk.
+ */
+internal fun mustPost(last: PostedCall?, next: PostedCall): Boolean = !next.ringing || next != last
+
+/**
+ * Whether [CallService] is to run: from the first live call until none is left in [calls], an ended
+ * one still shown included, as the service itself does. A call arriving while the last one is shown
+ * ending must not start it again: a start has to be answered with a post, which could stop the
+ * ringtone ([mustPost]).
+ */
+internal fun callServiceRuns(
+    running: Boolean,
+    foreground: CallForeground,
+    calls: List<Call>,
+): Boolean = foreground != CallForeground.None || (running && calls.isNotEmpty())
 
 /**
  * Keeps the accounts registered while the app is closed, with a quiet notification: Asterisk does
@@ -189,10 +249,21 @@ class ServiceController(
     private val settings: SettingsStore,
     private val scope: CoroutineScope,
 ) {
+    /**
+     * Each account's name, ready before a call comes: a ringing call's notification is posted only
+     * once, so it cannot wait for it.
+     */
+    internal val labels: StateFlow<Map<AccountId, String>> =
+        accounts.accounts
+            .map { all -> all.associate { it.id to it.label } }
+            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
     fun start() {
         scope.launch {
-            coordinator.foreground
-                .map { it != CallForeground.None }
+            combine(coordinator.foreground, coordinator.calls, ::Pair)
+                .scan(false) { running, (foreground, calls) ->
+                    callServiceRuns(running, foreground, calls)
+                }
                 .distinctUntilChanged()
                 // CallService stops itself once the last call is gone.
                 .collect { hasCalls -> if (hasCalls) startForeground(CallService::class.java) }

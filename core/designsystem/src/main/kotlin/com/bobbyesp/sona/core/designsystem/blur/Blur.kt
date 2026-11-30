@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -70,6 +71,9 @@ fun Modifier.blurSource(source: BlurSource): Modifier {
  * shadow gone: the frost is what sets it apart.
  *
  * At [BlurLevel.Off] the surface is [containerColor], nearly opaque, as it would be without blur.
+ * It is drawn here, not by Haze: while no source is recorded, as [blurSource] records none at that
+ * level, Haze draws nothing, its fallback color included. At [BlurLevel.Reduced] the same color is
+ * drawn beneath the frost, which covers it, so the surface is there even when the frost is not.
  *
  * [HazeInput.Sources] rather than the window's backdrop, because it reaches across windows: a menu
  * is a popup of its own, and still frosts the list it opened over.
@@ -89,13 +93,31 @@ fun Modifier.frosted(
     radius: Dp = BlurDefaults.SurfaceRadius,
     amount: () -> Float = FullAmount,
 ): Modifier {
+    val level = LocalBlurLevel.current
+    val clipped = if (shape === RectangleShape) this else clip(shape)
+    val solid = solidSurfaceColor(level, containerColor)
+    val surface =
+        if (solid == null) clipped
+        else clipped.drawBehind { drawRect(solid, alpha = amount().coerceIn(0f, 1f)) }
+    if (level == BlurLevel.Off) return surface
+
     val style =
         remember(containerColor, radius, amount) { frostStyle(containerColor, radius, amount) }
-    val clipped = if (shape === RectangleShape) this else clip(shape)
-    return clipped.hazeBlur(input = HazeInput.Sources(source.state), style = style)
+    return surface.hazeBlur(input = HazeInput.Sources(source.state), style = style)
 }
 
 private val FullAmount = { 1f }
+
+/**
+ * What a frosted surface draws itself, without Haze: all of it at [BlurLevel.Off], what is beneath
+ * the frost at [BlurLevel.Reduced], and nothing at [BlurLevel.Full].
+ */
+internal fun solidSurfaceColor(level: BlurLevel, containerColor: Color): Color? =
+    when (level) {
+        BlurLevel.Off,
+        BlurLevel.Reduced -> containerColor.copy(alpha = BlurDefaults.FallbackOpacity)
+        BlurLevel.Full -> null
+    }
 
 private fun frostStyle(containerColor: Color, radius: Dp, amount: () -> Float): HazeBlurStyle {
     val opacity =
