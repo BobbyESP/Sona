@@ -144,6 +144,9 @@ From phases 1 and 2.
 - [ ] Bluetooth and wired headsets: routes, and answer, mute, hang up from the headset.
 - [ ] Two phones calling each other; call waiting with two real calls.
 - [ ] TCP; two accounts on two servers; Wi-Fi off and on; Wi-Fi to mobile data during a call.
+- [ ] The ringtone heard until the call is answered, declined, cancelled or missed, and stopping at
+      once on each (it was cut off at the start, docs/calling.md, Notifications); silent and vibrate
+      modes; a call within three seconds of another's end.
 - [ ] Ringing full screen after an hour asleep, with the phone's own do not disturb off.
 - [ ] Answering from the notification (the microphone foreground type); *Call back* on a missed
       call's notification.

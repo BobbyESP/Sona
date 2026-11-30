@@ -266,6 +266,16 @@ onboarding and in *Settings › Call readiness*, with a button that fixes it:
   the channel's sound and the insistent flag. The system then applies Do not
   disturb, the ringer volume and vibration on its own, and the user can give each account its own
   ringtone in the system's settings.
+- **A ringing call's notification is posted once.** Android mutes an app that alerts again within a
+  second, and (seen in Android 17's own code and log) a muted update of an insistent notification
+  stops the ringtone and the vibration it was playing. Sona used to post it again some 50 ms later,
+  with the account's name, and once more for Telecom's audio routes: the phone rang in silence. So
+  the first post is complete, `CallService` posts again only for another call, the end of the
+  ringing or new foreground types (`mustPost`), and it is not started again while it runs
+  (`callServiceRuns`). `setOnlyAlertOnce` is no way out: it mutes the update the same way.
+- Linphone rings nothing (`isNativeRingingEnabled` off, no ring file). Never add `androidx.media`
+  to the app without looking at this again: with it, Linphone's `AudioHelper` takes exclusive audio
+  focus while a call rings with native ringing off, meant to silence notifications.
 - Channels for ongoing calls (silent), missed calls (with *Call back*), and the keep-alive service.
 - Notification content follows *Hide caller on the lock screen* (`VISIBILITY_PRIVATE` with a public
   version that only says "Incoming call").
