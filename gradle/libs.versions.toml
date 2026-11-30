@@ -1,8 +1,8 @@
 [versions]
 # Tooling
-androidGradlePlugin = "9.5.2"
+androidGradlePlugin = "9.5.3"
 kotlin = "2.4.21"
-ksp = "2.3.13"
+ksp = "2.3.14"
 spotless = "8.12.0"
 stabilityCompiler = "0.15.0"
 
