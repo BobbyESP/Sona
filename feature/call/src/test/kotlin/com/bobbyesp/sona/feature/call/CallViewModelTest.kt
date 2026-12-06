@@ -18,6 +18,7 @@ import com.bobbyesp.sona.core.model.settings.VideoSettings
 import com.bobbyesp.sona.core.testing.InMemorySettingsStore
 import com.bobbyesp.sona.core.testing.MainDispatcherRule
 import com.bobbyesp.sona.credentials.api.InMemoryCredentialVault
+import com.bobbyesp.sona.feature.call.video.Stage
 import com.bobbyesp.sona.sip.api.EngineConfig
 import com.bobbyesp.sona.sip.fake.FakeNetwork
 import com.bobbyesp.sona.sip.fake.FakeSipEngine
@@ -274,6 +275,30 @@ class CallViewModelTest {
             runCurrent()
             assertFalse(other.state.call!!.cameraOn)
             assertTrue("the caller is still seen", other.state.call!!.showsRemoteVideo)
+        }
+
+    @Test
+    fun `the stage shows the pictures while one is seen, and the caller once none is left`() =
+        runTest(main.dispatcher) {
+            val world = world()
+            answeredCall(world, video = false)
+            assertEquals(Stage.Caller, world.state.stage)
+
+            val video = world()
+            answeredCall(video, video = true)
+            assertEquals("this side's camera is sent", Stage.Video, video.state.stage)
+            video.send(CallIntent.Shown(true))
+            advanceTimeBy(2500.milliseconds)
+            video.send(CallIntent.Camera(false))
+            runCurrent()
+            assertFalse(video.state.call!!.cameraOn)
+            assertEquals("their frames arrive", Stage.Video, video.state.stage)
+
+            video.send(CallIntent.TurnOffVideo)
+            runCurrent()
+            assertEquals(Stage.Caller, video.state.stage)
+            assertTrue("nothing to uncover", video.state.controlsVisible)
+            leave(video)
         }
 
     @Test

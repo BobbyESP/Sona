@@ -187,36 +187,46 @@ screen under a veil.
 
 ### Ongoing call
 
+One layout for every call: ringing, up, held, with or without video, ended. Three places that never
+move, the top line, the stage and the controls; only what is in each changes.
+
 ```
 ┌──────────────────────────────┐
-│  Lab Asterisk · 102     ▂▄▆  │  account (its color), quality
+│  ● Lab Asterisk 🔒      ▂▄▆  │  account (its color), encryption, quality
+│  ( ⇄ Bob on hold · tap to switch )   the call held behind, when there is one
+│  ( banner, one at a time )   │
 │                              │
-│          (  avatar  )        │  shrinks as the call connects
-│            Alice             │
+│          (  avatar  )        │  the stage: shrinks as the call connects,
+│            Alice             │  and to the room there is
 │        sip:101@lab.local     │
-│           03:42  🔒          │  timer, encryption when on
+│           03:42              │
 │                              │
-│  [Mute] [Keypad] [Speaker ▾] │  ButtonGroup of toggle buttons,
-│  [Hold] [ More… ]            │  contributed by CallActionProviders
-│                              │
-│        (   End call   )      │  wide, error container
+│  ( 🎤   ⌨   🔊   📷   ⋮ )    │  floating toolbar, the same five from dialing on
+│         (  ☎  )              │  hang up, always there
 └──────────────────────────────┘
 ```
 
-- **Controls are toggle buttons in a button group**, their shape squaring when on, so muted reads
-  from across the room. The audio route button names the route ("Speaker", "Pixel Buds") and opens
-  the route sheet when more than two exist.
-- **More** holds what does not fit, as a menu: call info, and later transfer, add call, record.
+- **The controls never change**: mute, keypad, the audio route, the camera (while video calls are
+  on) and *More*, in one row on a floating toolbar, from the moment the call is dialed. What does
+  not apply yet is disabled, never added or taken away, and the buttons shrink to fit a narrow
+  screen rather than wrap. Toggle buttons whose shape squares when on, so muted reads from across
+  the room. The route button opens the route list when more than two routes exist.
+- **More** holds what is used less, as a menu: hold or resume, switch camera, statistics; later
+  transfer, add call, record.
+- **The keypad takes the stage's place**: the name and timer shrink to a line above the digits
+  sent, the keys share the height there is, and the controls and hang up stay where they were.
+  The keypad button or back closes it. Nothing on the call screen scrolls.
+- **The call held behind** (call waiting) is a chip under the top line; a tap swaps the two.
 - **States are spoken and shown**: *Calling…*, *Ringing…*, *Connecting…*, *On hold*, *Held by
   Alice*, *Reconnecting…* (with the timer still running), each a live region for TalkBack.
 - **When it ends**, the screen stays a moment with how it ended, in both texts, then closes.
-- **Landscape and tabletop**: avatar and name on one side or half, controls on the other.
-  Whatever does not fit scrolls, so a large font cuts nothing.
+- **Landscape**: the controls are a rail along the end edge, the stage beside them. A short window
+  or a large font shrinks the avatar and the name instead of scrolling.
 - **The quality indicator** sits beside the account: three bars and a word for TalkBack (never
   only a color); a tap opens the statistics, a frosted panel from the bottom (beside the call on
   a wide window).
-- **Video**, when the engine and the settings allow it: a *Video* control turns the camera on and
-  the screen becomes the video call.
+- **Video**: the camera control turns it on. The stage becomes the pictures only while there is
+  one to see (below); the toolbar and hang up stay as they are.
 
 ### Video call
 
@@ -227,18 +237,21 @@ screen under a veil.
 │                       │you │ │  the preview: drag to a corner, tap to swap
 │     the other side    └────┘ │
 │                              │  double tap: fit or fill
-│ ( 🎤  📷  ⟲  🔊  ⋮ )          │  frosted bar (a rail when lying down)
-│        ( ☎ hang up )         │
+│  ( 🎤   ⌨   🔊   📷   ⋮ )    │  the same toolbar, frosted (a rail when lying down)
+│         (  ☎  )              │
 └──────────────────────────────┘
 ```
 
-- **The picture is the screen.** The other side's fills it, this side's camera floats on a tile
-  that snaps to the nearest corner on a spring and swaps with a tap. The front camera shows as in
-  a mirror. When a picture is missing, their mark on its shape says why ("Alice is not sending
-  video", "Your camera is off").
+- **The same screen, with the pictures behind.** The other side's fills it, this side's camera
+  floats on a tile that snaps to the nearest corner on a spring and swaps with a tap. The front
+  camera shows as in a mirror. When one picture is missing, their mark on its shape says why
+  ("Alice is not sending video", "Your camera is off").
+- **Pictures only when there is one to see**: this side's camera is sent, or the other side's
+  frames arrive. A video stream negotiated with no camera on either side (a client that keeps its
+  video open with its camera off) shows the caller, not two empty placeholders; three seconds
+  without a frame from them, with this side's camera off, and the stage goes back to the caller.
 - **Controls fade** four seconds after the last touch and come back with a tap; they stay while a
-  menu or a panel is open. Mute, camera, switch camera, the audio route, *More* (statistics,
-  keypad, hold), hang up.
+  menu, the keypad or a panel is open.
 - **One banner at a time**, each with what to do: the camera is not allowed (*Settings*); "Weak
   connection: video lowered" (*Turn off video*); "Alice turned on video" (*Turn on camera*).
   A picture that stops arriving dims under "Video paused".
@@ -246,7 +259,7 @@ screen under a veil.
   bandwidth, transport, ICE, encryption; sparklines of the last minute. A side panel on a wide
   window, from the bottom on a phone.
 - **Leaving keeps it in sight**: Picture-in-Picture with the other side's picture and *Mute*,
-  *Hang up*. The proximity sensor never turns the screen off during video.
+  *Hang up*. The proximity sensor never turns the screen off while pictures are shown.
 
 ### Accounts
 
@@ -290,8 +303,7 @@ New for Sona:
 | `SonaTextField` | The text field: filled and borderless, tonal at rest, the primary container and squarer corners when focused, the error container with the problem under it (read by TalkBack); a floating label, leading icon, trailing slot or clear button, supporting line. Every form uses it |
 | `Dialpad`, `DialpadKey` | The keypad; each key morphs on press, sends DTMF tone and haptics through callbacks |
 | `CallButton` | The round call button, morphing to a pill under the finger; `SplitCallButton` with the account picker |
-| `EndCallButton` | Wide, error container, the largest target on the call screen |
-| `CallControl` | A toggle button with icon and label for the call screen's button group |
+| `ControlDock` (`:feature:call`) | The call screen's floating toolbar of toggle buttons and the hang up button under it, a rail when lying down |
 | `Avatar` | Initials on one of Material's expressive shapes (cookie, clover, flower…) and a container color, both derived from the name, so the same person is always the same mark |
 | `segmentedItems`, `segmentedListColors`, `ListHeadline` | Lists as segmented groups (`SegmentedListItem`): outer corners round, inner ones square, a gap between, corners morphing under the finger. Recents, Contacts, Settings and Diagnostics are made of them; each item's headline is a `ListHeadline` |
 | `SectionHeader` | A group's heading, read as a heading by TalkBack; sticky in Recents and Contacts |
@@ -375,7 +387,7 @@ at 0) switches to the standard motion scheme and stops the ringing animation.
 - Dialpad keys read as "2, A B C"; long-press actions are custom actions.
 - Call states and failures are live regions; the timer is not (it would talk every second).
 - Answer and decline are reachable by TalkBack's actions on the screen itself, not only by gestures.
-- Every screen works at 200% font scale; the call screen reflows rather than truncating names.
+- Every screen works at 200% font scale; the call screen shrinks its stage rather than scrolling or truncating names.
 - Targets: at least 48 dp everywhere, 72 dp or more for call actions.
 - Contrast follows the user's contrast setting and the theme's high contrast option.
 

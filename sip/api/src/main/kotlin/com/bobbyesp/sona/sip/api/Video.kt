@@ -66,6 +66,13 @@ interface VideoSurfaces {
      * Callable from any thread.
      */
     fun attach(call: CallId, remote: Any?, preview: Any?)
+
+    /**
+     * A view for this side's camera, made for [context] (an `android.content.Context`): one the
+     * engine turns upright and mirrors (the front camera) itself. `null` takes a plain
+     * `TextureView`.
+     */
+    fun previewView(context: Any): Any? = null
 }
 
 /**

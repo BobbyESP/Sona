@@ -15,10 +15,13 @@ import com.bobbyesp.sona.core.model.settings.SettingsStore
 import com.bobbyesp.sona.core.model.settings.VideoSettings
 import com.bobbyesp.sona.core.ui.viewmodel.BaseViewModel
 import com.bobbyesp.sona.feature.call.video.FrozenVideoWatch
+import com.bobbyesp.sona.feature.call.video.RemotePictureWatch
+import com.bobbyesp.sona.feature.call.video.Stage
 import com.bobbyesp.sona.feature.call.video.StatsHistory
 import com.bobbyesp.sona.feature.call.video.StatsSeries
 import com.bobbyesp.sona.feature.call.video.WeakConnectionWatch
 import com.bobbyesp.sona.feature.call.video.remoteTurnedOnVideo
+import com.bobbyesp.sona.feature.call.video.stageOf
 import com.bobbyesp.sona.sip.api.CallStatistics
 import com.bobbyesp.sona.sip.api.Capability
 import com.bobbyesp.sona.telecom.api.AudioRoute
@@ -66,11 +69,14 @@ internal data class CallUiState(
     val remoteTurnedOnVideo: Boolean = false,
     /** The other side's picture froze: the last frame dims under "Video paused". */
     val videoPaused: Boolean = false,
+    /** What fills the middle: the pictures only while there is one to see. */
+    val stage: Stage = Stage.Caller,
 ) {
-    /** In an answered video call, while nothing the user opened is on screen. */
+    /** In an answered call showing pictures, while nothing the user opened is on screen. */
     val controlsAutoHide: Boolean
         get() =
-            call?.isVideo == true &&
+            stage == Stage.Video &&
+                call != null &&
                 call.state == CallState.Active &&
                 !moreOpen &&
                 !keypadOpen &&
@@ -147,6 +153,7 @@ internal class CallViewModel(
     private val samples = StatsHistory()
     private var weakWatch = WeakConnectionWatch()
     private var frozenWatch = FrozenVideoWatch()
+    private val pictureWatch = RemotePictureWatch()
     private var weakDismissed = false
     private var lastStatistics: CallStatistics? = null
     private var rotation: Int? = null
@@ -176,12 +183,16 @@ internal class CallViewModel(
                     val before = currentState.call
                     val autoHid = currentState.controlsAutoHide
                     val shown = calls.focus(before?.id)
+                    if (shown.id != before?.id || !shown.showsRemoteVideo) {
+                        pictureWatch.update(expected = false, receivedFps = null)
+                    }
                     setState {
                         copy(
                             call = shown,
                             other = calls.firstOrNull { it.id != shown.id && !it.isOver },
                             account = all.firstOrNull { it.id == shown.account },
                             dtmf = if (shown.id == call?.id) dtmf else "",
+                            stage = stageOf(shown, pictureWatch.arriving),
                         )
                     }
                     followVideo(before, shown, autoHid)
@@ -237,7 +248,15 @@ internal class CallViewModel(
                 val other = currentState.other ?: return
                 coordinator.setOnHold(call.id, true)
                 coordinator.setOnHold(other.id, false)
-                setState { copy(call = other, other = call, dtmf = "") }
+                pictureWatch.update(expected = false, receivedFps = null)
+                setState {
+                    copy(
+                        call = other,
+                        other = call,
+                        dtmf = "",
+                        stage = stageOf(other, remotePicture = false),
+                    )
+                }
             }
             is CallIntent.Camera -> {
                 coordinator.setCameraOn(call.id, intent.on)
@@ -337,10 +356,13 @@ internal class CallViewModel(
         val quality = CallQuality.of(statistics)
         val weak = weakWatch.update(quality, call.isVideo)
         if (!weak) weakDismissed = false
-        val paused =
-            frozenWatch.update(call.showsRemoteVideo, statistics.video?.frames?.receivedFps)
+        val fps = statistics.video?.frames?.receivedFps
+        val paused = frozenWatch.update(call.showsRemoteVideo, fps)
+        val picture = pictureWatch.update(call.showsRemoteVideo, fps)
+        val autoHid = currentState.controlsAutoHide
         setState {
             copy(
+                stage = stageOf(call, picture),
                 quality = quality ?: this.quality,
                 weakConnection = weak && !weakDismissed,
                 videoPaused = paused,
@@ -348,6 +370,7 @@ internal class CallViewModel(
                 history = if (statisticsOpen) samples.snapshot() else this.history,
             )
         }
+        if (autoHid != currentState.controlsAutoHide) keepControls()
     }
 
     private companion object {

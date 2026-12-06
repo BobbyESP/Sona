@@ -46,6 +46,60 @@ internal class FrozenVideoWatch(private val samples: Int = FROZEN_AFTER_SAMPLES)
     }
 }
 
+/** What fills the middle of the call screen. */
+internal enum class Stage {
+    /** The other side's mark, name and status: nothing to look at. */
+    Caller,
+
+    /** The pictures: this side's camera is sent, or the other side's frames arrive. */
+    Video,
+}
+
+/**
+ * Whether the other side's frames really arrive, not only negotiated: a client may keep its video
+ * `sendrecv` with its camera off and send nothing. Taken on the first frame; given up after
+ * [samples] seconds in a row without one, so a stall of a second does not change the screen.
+ */
+internal class RemotePictureWatch(private val samples: Int = GONE_AFTER_SAMPLES) {
+    var arriving: Boolean = false
+        private set
+
+    private var stillInARow = 0
+
+    fun update(expected: Boolean, receivedFps: Float?): Boolean {
+        when {
+            !expected -> {
+                arriving = false
+                stillInARow = 0
+            }
+            (receivedFps ?: 0f) > 0f -> {
+                arriving = true
+                stillInARow = 0
+            }
+            arriving && ++stillInARow >= samples -> {
+                arriving = false
+                stillInARow = 0
+            }
+        }
+        return arriving
+    }
+
+    companion object {
+        const val GONE_AFTER_SAMPLES = 3
+    }
+}
+
+/**
+ * The stage for [call]: the pictures while there is one to see, this side's camera sent or the
+ * other side's frames [remotePicture] arriving; the caller otherwise, ringing included (its own
+ * backdrop shows the camera).
+ */
+internal fun stageOf(call: Call?, remotePicture: Boolean): Stage {
+    if (call == null || !call.isVideo || call.state == CallState.Incoming) return Stage.Caller
+    val sending = call.cameraOn && call.video?.sending == true
+    return if (sending || (call.showsRemoteVideo && remotePicture)) Stage.Video else Stage.Caller
+}
+
 /**
  * Whether the other side just turned its camera on during an answered call, while this side's is
  * off: the screen then offers *Turn on camera*. Answering a video offer does not count.

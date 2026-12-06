@@ -15,10 +15,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -28,6 +30,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -38,44 +41,29 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.SwapCalls
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -92,11 +80,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,12 +111,12 @@ import com.bobbyesp.sona.core.designsystem.blur.BlurSource
 import com.bobbyesp.sona.core.designsystem.blur.blurSource
 import com.bobbyesp.sona.core.designsystem.blur.frosted
 import com.bobbyesp.sona.core.designsystem.blur.rememberBlurSource
-import com.bobbyesp.sona.core.designsystem.components.Dialpad
 import com.bobbyesp.sona.core.designsystem.theme.SonaAccentTheme
 import com.bobbyesp.sona.core.designsystem.theme.SonaTheme
 import com.bobbyesp.sona.feature.call.video.PreviewBackdrop
 import com.bobbyesp.sona.feature.call.video.QualityIndicator
 import com.bobbyesp.sona.feature.call.video.RemoteVideoOnly
+import com.bobbyesp.sona.feature.call.video.Stage
 import com.bobbyesp.sona.feature.call.video.StatisticsPanel
 import com.bobbyesp.sona.telecom.api.AudioRouteKind
 import kotlin.time.Duration.Companion.milliseconds
@@ -234,12 +220,13 @@ internal fun CallScreen(
 ) {
     val call = state.call ?: return
     val actions = rememberCallActions(onIntent)
-    // Never during video: the screen is what the user looks at, even held near the face.
+    val pictures = state.stage == Stage.Video
+    // Never with pictures: the screen is what the user looks at, even held near the face.
     ProximityLock(
         active =
             call.state == CallState.Active &&
                 call.route?.kind == AudioRouteKind.Earpiece &&
-                !call.isVideo,
+                !pictures,
     )
     KeepScreenOn(active = !call.isOver)
 
@@ -248,82 +235,177 @@ internal fun CallScreen(
         // accent theme, to take its colors.
         Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             when {
-                pictureInPicture ->
-                    if (call.isVideo) {
-                        RemoteVideoOnly(
-                            call,
-                            paused = state.videoPaused,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            CallerMark(call.title, size = 72.dp, ringing = false)
-                        }
+                !pictureInPicture -> CallLayout(state, onIntent, actions)
+                pictures ->
+                    RemoteVideoOnly(
+                        call,
+                        paused = state.videoPaused,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                else ->
+                    Box(contentAlignment = Alignment.Center) {
+                        CallerMark(call.title, size = 72.dp, ringing = false)
                     }
-                call.isVideo -> VideoCallScreen(state, onIntent, actions)
-                else -> AudioCallScreen(state, onIntent, actions)
             }
         }
     }
 }
 
+/** What the middle of the screen shows. */
+private enum class Middle {
+    Caller,
+    Keypad,
+    /** The pictures behind, uncovered. */
+    Clear,
+}
+
+/**
+ * The one layout of every call, ringing, up, held, with or without video, over: the top line and
+ * the banners above, the stage in the middle, the controls below. Only what is in each place
+ * changes, never where the places are.
+ *
+ * With pictures ([Stage.Video]) they fill the screen behind everything, and the top line and the
+ * controls float over them, frosted, fading a few seconds after the last touch. The keypad takes
+ * the stage's place. On a screen wider than tall the controls are a rail along the end edge.
+ */
 @Composable
-private fun AudioCallScreen(
-    state: CallUiState,
-    onIntent: (CallIntent) -> Unit,
-    actions: CallActions,
-) {
+private fun CallLayout(state: CallUiState, onIntent: (CallIntent) -> Unit, actions: CallActions) {
     val call = state.call ?: return
     val context = LocalContext.current
     val ringing = call.state == CallState.Incoming
     val offersVideo = ringing && call.videoOffered && state.videoAvailable
+    val pictures = state.stage == Stage.Video
     // This side's camera behind an incoming video call, only with the permission already granted.
-    val backdrop = offersVideo && context.has(Manifest.permission.CAMERA)
+    val preview = offersVideo && context.has(Manifest.permission.CAMERA)
+    val keypad = state.keypadOpen && !call.isOver && !ringing
+    val controlsShown = !pictures || state.controlsVisible || keypad
     val behind = rememberBlurSource()
-    val colors = MaterialTheme.colorScheme
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    BackHandler(enabled = keypad) { onIntent(CallIntent.ToggleKeypad) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rail = maxWidth > maxHeight
         val wide = maxWidth >= WideWidth
-        Box(Modifier.fillMaxSize().blurSource(behind)) {
-            if (backdrop) {
-                PreviewBackdrop(call, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(colors.surface.copy(alpha = BackdropVeil)))
-            }
-            // Scrolls only when it does not fit (a large font, a phone lying down), so nothing is
-            // cut.
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = maxHeight)
-                            .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Header(state, onIntent)
-                        CallBanners(state, onIntent, actions, behind = null)
+        Crossfade(
+            targetState =
+                when {
+                    pictures -> Backdrop.Pictures
+                    preview -> Backdrop.Preview
+                    else -> Backdrop.None
+                },
+            animationSpec = effects,
+            modifier = Modifier.fillMaxSize().blurSource(behind),
+            label = "CallBackdrop",
+        ) { backdrop ->
+            when (backdrop) {
+                Backdrop.Pictures ->
+                    VideoBackdrop(state, onIntent, rail = rail, modifier = Modifier.fillMaxSize())
+                Backdrop.Preview ->
+                    Box(Modifier.fillMaxSize()) {
+                        PreviewBackdrop(call, Modifier.fillMaxSize())
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(
+                                    MaterialTheme.colorScheme.surface.copy(alpha = BackdropVeil),
+                                ),
+                        )
                     }
-                    Box(Modifier.padding(vertical = 24.dp)) { Caller(call) }
-                    AnimatedContent(
-                        targetState = ringing,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "CallControls",
-                    ) { isRinging ->
-                        if (isRinging) {
-                            IncomingActions(
-                                otherInProgress = state.other != null,
-                                offersVideo = offersVideo,
-                                onAnswer = actions.answer,
-                                onAnswerWithVideo = actions.answerWithVideo,
-                                onDecline = { onIntent(CallIntent.Decline) },
-                            )
-                        } else {
-                            InCallActions(state, onIntent, actions)
-                        }
+                Backdrop.None -> Box(Modifier.fillMaxSize())
+            }
+        }
+
+        val top: @Composable () -> Unit = {
+            TopArea(state, onIntent, actions, pictures, controlsShown, behind)
+        }
+        val middle: @Composable (Modifier) -> Unit = { slot ->
+            AnimatedContent(
+                targetState =
+                    when {
+                        keypad -> Middle.Keypad
+                        pictures -> Middle.Clear
+                        else -> Middle.Caller
+                    },
+                transitionSpec = {
+                    (fadeIn(effects) + scaleIn(spatial, MiddleEnterScale)) togetherWith
+                        fadeOut(effects)
+                },
+                contentAlignment = Alignment.Center,
+                modifier = slot,
+                label = "CallMiddle",
+            ) { shown ->
+                when (shown) {
+                    Middle.Caller -> CallerStage(call)
+                    Middle.Keypad ->
+                        KeypadStage(
+                            state,
+                            onIntent,
+                            showCaller = !pictures,
+                            behind = behind.takeIf { pictures },
+                        )
+                    Middle.Clear -> Box(Modifier.fillMaxSize())
+                }
+            }
+        }
+        val dock: @Composable (Modifier) -> Unit = { slot ->
+            AnimatedVisibility(
+                visible = controlsShown,
+                modifier = slot,
+                enter =
+                    fadeIn(effects) +
+                        if (rail) slideInHorizontally { it / 2 } else slideInVertically { it / 2 },
+                exit =
+                    fadeOut(effects) +
+                        if (rail) slideOutHorizontally { it / 2 }
+                        else slideOutVertically { it / 2 },
+            ) {
+                AnimatedContent(
+                    targetState = ringing,
+                    transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
+                    contentAlignment = Alignment.Center,
+                    label = "CallDock",
+                ) { isRinging ->
+                    if (isRinging) {
+                        IncomingActions(
+                            otherInProgress = state.other != null,
+                            offersVideo = offersVideo,
+                            vertical = rail,
+                            onAnswer = actions.answer,
+                            onAnswerWithVideo = actions.answerWithVideo,
+                            onDecline = { onIntent(CallIntent.Decline) },
+                        )
+                    } else {
+                        ControlDock(
+                            state,
+                            onIntent,
+                            actions,
+                            vertical = rail,
+                            behind = behind,
+                            modifier =
+                                if (rail) Modifier.fillMaxHeight() else Modifier.fillMaxWidth(),
+                        )
                     }
                 }
+            }
+        }
+
+        val content = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)
+        if (rail) {
+            Row(content, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    top()
+                    middle(Modifier.weight(1f).fillMaxWidth())
+                }
+                dock(Modifier.fillMaxHeight())
+            }
+        } else {
+            Column(content, horizontalAlignment = Alignment.CenterHorizontally) {
+                top()
+                middle(Modifier.weight(1f).fillMaxWidth())
+                dock(Modifier.fillMaxWidth())
             }
         }
 
@@ -331,10 +413,10 @@ private fun AudioCallScreen(
             visible = state.statisticsOpen,
             modifier = Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter),
             enter =
-                fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                fadeIn(effects) +
                     if (wide) slideInHorizontally { it } else slideInVertically { it },
             exit =
-                fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                fadeOut(effects) +
                     if (wide) slideOutHorizontally { it } else slideOutVertically { it },
         ) {
             CallPanel(wide = wide, behind = behind, maxHeight = maxHeight * PanelHeightShare) {
@@ -350,6 +432,79 @@ private fun AudioCallScreen(
     }
 }
 
+private enum class Backdrop {
+    None,
+    Preview,
+    Pictures,
+}
+
+/**
+ * Above the stage: the account and the connection's quality; with pictures, a frosted top line that
+ * also names the other side (the stage no longer does), fading with the controls. Then the call
+ * held in the background, and one banner.
+ */
+@Composable
+private fun TopArea(
+    state: CallUiState,
+    onIntent: (CallIntent) -> Unit,
+    actions: CallActions,
+    pictures: Boolean,
+    controlsShown: Boolean,
+    behind: BlurSource,
+) {
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    Column(
+        modifier = Modifier.widthIn(max = BannerMaxWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AnimatedVisibility(
+            visible = controlsShown,
+            enter = fadeIn(effects),
+            exit = fadeOut(effects),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (pictures) TopLine(state, behind, onIntent) else Header(state, onIntent)
+                state.other?.let { other ->
+                    OtherCall(other.title, onSwap = { onIntent(CallIntent.Swap) })
+                }
+            }
+        }
+        CallBanners(state, onIntent, actions, behind = behind.takeIf { pictures })
+    }
+}
+
+/** The call held while this one is shown: a tap swaps them. */
+@Composable
+private fun OtherCall(title: String, onSwap: () -> Unit) {
+    Surface(
+        onClick = onSwap,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Rounded.SwapCalls,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                stringResource(R.string.call_other_on_hold, title),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun Header(state: CallUiState, onIntent: (CallIntent) -> Unit) {
     val call = state.call
@@ -358,47 +513,92 @@ private fun Header(state: CallUiState, onIntent: (CallIntent) -> Unit) {
             (call.state == CallState.Active ||
                 call.state == CallState.OnHold ||
                 call.state == CallState.HeldByRemote)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    FlowRow(
+        verticalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.heightIn(min = 48.dp),
     ) {
-        FlowRow(
-            verticalArrangement = Arrangement.Center,
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            state.account?.let { account ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(account.color)))
-                    Text(account.label, style = MaterialTheme.typography.labelLarge)
-                    call?.media?.encryption?.let {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            contentDescription = it,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+        state.account?.let { account ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(Color(account.color)))
+                Text(account.label, style = MaterialTheme.typography.labelLarge)
+                call?.media?.encryption?.let {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = it,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
-            if (measured) {
-                QualityIndicator(
-                    quality = state.quality,
-                    onClick = { onIntent(CallIntent.ToggleStatistics) },
-                )
+        }
+        if (measured) {
+            QualityIndicator(
+                quality = state.quality,
+                onClick = { onIntent(CallIntent.ToggleStatistics) },
+            )
+        }
+    }
+}
+
+/** The top line over the pictures: who, for how long, encrypted, on which account, how well. */
+@Composable
+private fun TopLine(state: CallUiState, behind: BlurSource, onIntent: (CallIntent) -> Unit) {
+    val call = state.call ?: return
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier =
+            Modifier.frosted(behind, colors.surfaceContainer, MaterialTheme.shapes.extraLarge)
+                .padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
+            Text(
+                call.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                when (val words = call.statusWords()) {
+                    null -> Timer(call.connectedAt, MaterialTheme.typography.labelLarge)
+                    else ->
+                        Text(
+                            words,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                }
+                call.media?.encryption?.let {
+                    Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = it,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                state.account?.let {
+                    Text(
+                        it.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        state.other?.let { other ->
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Text(
-                    stringResource(R.string.call_other_on_hold, other.title),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-        }
+        QualityIndicator(
+            quality = state.quality,
+            onClick = { onIntent(CallIntent.ToggleStatistics) },
+            container = Color.Transparent,
+        )
     }
 }
 
@@ -523,34 +723,48 @@ private fun BannerCard(
     }
 }
 
-/** The other side: their mark on a Material shape that turns while it rings, name and status. */
+/**
+ * The other side: their mark on a Material shape that turns while it rings, name and status. Sized
+ * to the room there is, so a short window or a large font shrinks it rather than scrolls it.
+ */
 @Composable
-private fun Caller(call: Call) {
+private fun CallerStage(call: Call) {
     val ringing = call.state == CallState.Incoming || call.state == CallState.RingingRemote
-    val size by
-        animateDpAsState(
-            targetValue = if (call.state == CallState.Active || call.isOver) 128.dp else 168.dp,
-            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-            label = "CallerSize",
-        )
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        CallerMark(call.title, size = size, ringing = ringing, ended = call.isOver)
-        Spacer(Modifier.size(24.dp))
-        Text(
-            call.title,
-            style = MaterialTheme.typography.displaySmall,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            call.remote.uri,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = SonaTheme.typography.monospace,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.size(12.dp))
-        Status(call)
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val roomy = maxHeight >= RoomyHeight
+        val wanted = if (call.state == CallState.Active || call.isOver) 128.dp else 168.dp
+        val size by
+            animateDpAsState(
+                targetValue = minOf(wanted, maxHeight * MarkHeightShare),
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                label = "CallerSize",
+            )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CallerMark(call.title, size = size, ringing = ringing, ended = call.isOver)
+            Spacer(Modifier.size(if (roomy) 24.dp else 12.dp))
+            Text(
+                call.title,
+                style =
+                    if (roomy) MaterialTheme.typography.displaySmall
+                    else MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (roomy) {
+                Text(
+                    call.remote.uri,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = SonaTheme.typography.monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.size(if (roomy) 12.dp else 4.dp))
+            Status(call)
+        }
     }
 }
 
@@ -682,15 +896,12 @@ private fun IncomingActions(
     onAnswer: () -> Unit,
     onAnswerWithVideo: () -> Unit,
     onDecline: () -> Unit,
+    vertical: Boolean = false,
 ) {
     val size =
-        if (offersVideo) IconButtonDefaults.largeContainerSize()
+        if (offersVideo || vertical) IconButtonDefaults.largeContainerSize()
         else IconButtonDefaults.extraLargeContainerSize()
-    Row(
-        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.Top,
-    ) {
+    val buttons: @Composable () -> Unit = {
         BigAction(
             icon = Icons.Rounded.CallEnd,
             label = stringResource(R.string.call_decline),
@@ -731,6 +942,23 @@ private fun IncomingActions(
             )
         }
     }
+    if (vertical) {
+        Column(
+            modifier = Modifier.fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            buttons()
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Top,
+        ) {
+            buttons()
+        }
+    }
 }
 
 @Composable
@@ -764,200 +992,6 @@ private fun BigAction(
             )
         }
         Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InCallActions(
-    state: CallUiState,
-    onIntent: (CallIntent) -> Unit,
-    actions: CallActions,
-) {
-    val call = state.call ?: return
-    val live = !call.isOver
-    val offersVideo = state.videoAvailable && live && call.state == CallState.Active
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.widthIn(max = 420.dp),
-    ) {
-        if (state.keypadOpen && live) {
-            Text(
-                state.dtmf,
-                style = MaterialTheme.typography.headlineMedium,
-                fontFamily = SonaTheme.typography.monospace,
-                modifier = Modifier.heightIn(min = 40.dp),
-            )
-            Dialpad(
-                onKey = { onIntent(CallIntent.Dtmf(it)) },
-                tones = state.dialpadTones,
-                keyAspectRatio = 1.9f,
-            )
-            Spacer(Modifier.size(16.dp))
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            maxItemsInEachRow = if (offersVideo) 3 else 4,
-        ) {
-            CallControl(
-                icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                label = stringResource(R.string.call_mute),
-                checked = call.muted,
-                enabled = live,
-                onClick = { onIntent(CallIntent.ToggleMute) },
-            )
-            CallControl(
-                icon = Icons.Rounded.Dialpad,
-                label =
-                    stringResource(
-                        if (state.keypadOpen) R.string.call_hide_keypad else R.string.call_keypad,
-                    ),
-                checked = state.keypadOpen,
-                enabled = live,
-                onClick = { onIntent(CallIntent.ToggleKeypad) },
-            )
-            RouteControl(call, enabled = live, onIntent = onIntent)
-            CallControl(
-                icon = Icons.Rounded.Pause,
-                label = stringResource(R.string.call_hold),
-                checked = call.state == CallState.OnHold,
-                enabled =
-                    live && (call.state == CallState.Active || call.state == CallState.OnHold),
-                onClick = { onIntent(CallIntent.ToggleHold) },
-            )
-            if (offersVideo) {
-                CallControl(
-                    icon = Icons.Rounded.Videocam,
-                    label = stringResource(R.string.call_video),
-                    checked = false,
-                    enabled = true,
-                    onClick = { actions.camera(true) },
-                )
-            }
-        }
-        Spacer(Modifier.size(24.dp))
-        state.other?.let {
-            Button(
-                onClick = { onIntent(CallIntent.Swap) },
-                colors = ButtonDefaults.filledTonalButtonColors(),
-            ) {
-                Icon(Icons.Rounded.PhoneInTalk, contentDescription = null)
-                Text(it.title, modifier = Modifier.padding(start = 8.dp))
-            }
-            Spacer(Modifier.size(16.dp))
-        }
-        Button(
-            onClick = { onIntent(CallIntent.HangUp) },
-            enabled = live,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-        ) {
-            Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(32.dp))
-            Text(
-                stringResource(R.string.call_end),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
-    }
-}
-
-/**
- * Where the audio goes. With two routes (phone and speaker) it is a toggle; with more (a headset,
- * Bluetooth) it opens the list, each by the name the system gives it. [compact] draws it as the
- * video bar's icon button.
- */
-@Composable
-internal fun RouteControl(
-    call: Call,
-    enabled: Boolean,
-    onIntent: (CallIntent) -> Unit,
-    compact: Boolean = false,
-) {
-    var open by remember { mutableStateOf(false) }
-    val route = call.route
-    val speaker = call.routes.firstOrNull { it.kind == AudioRouteKind.Speaker }
-    val earpiece = call.routes.firstOrNull { it.kind == AudioRouteKind.Earpiece }
-    val label =
-        route?.takeIf { call.routes.size > 2 }?.name ?: stringResource(R.string.call_speaker)
-    val checked = route?.kind == AudioRouteKind.Speaker
-    val usable = enabled && call.routes.size > 1
-    val onClick: () -> Unit = {
-        if (call.routes.size > 2) open = true
-        else
-            (if (route?.kind == AudioRouteKind.Speaker) earpiece else speaker)?.let {
-                onIntent(CallIntent.Route(it))
-            }
-    }
-    Box {
-        if (compact) {
-            VideoToggle(route?.kind.icon(), label, checked, usable, onClick)
-        } else {
-            CallControl(route?.kind.icon(), label, checked, usable, onClick)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            call.routes.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.name) },
-                    leadingIcon = { Icon(option.kind.icon(), contentDescription = null) },
-                    onClick = {
-                        open = false
-                        onIntent(CallIntent.Route(option))
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun AudioRouteKind?.icon(): ImageVector =
-    when (this) {
-        AudioRouteKind.Speaker -> Icons.AutoMirrored.Rounded.VolumeUp
-        AudioRouteKind.Bluetooth -> Icons.Rounded.Bluetooth
-        AudioRouteKind.WiredHeadset -> Icons.Rounded.Headphones
-        else -> Icons.Rounded.PhoneInTalk
-    }
-
-/** A toggle whose shape squares when on, so its state reads from afar. */
-@Composable
-private fun CallControl(
-    icon: ImageVector,
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.width(88.dp),
-    ) {
-        FilledTonalIconToggleButton(
-            checked = checked,
-            onCheckedChange = { onClick() },
-            enabled = enabled,
-            shapes = IconButtonDefaults.toggleableShapes(),
-            modifier = Modifier.size(IconButtonDefaults.largeContainerSize()),
-        ) {
-            Icon(
-                icon,
-                contentDescription = label,
-                modifier = Modifier.size(IconButtonDefaults.largeIconSize),
-            )
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1032,6 +1066,15 @@ private const val QUARTER_TURN = 90
 
 /** Opacity of the surface over the preview behind an incoming video call. */
 private const val BackdropVeil = 0.6f
+
+/** The middle's new content grows in from this scale. */
+private const val MiddleEnterScale = 0.92f
+
+/** Below this height the caller's mark, name and status are drawn smaller. */
+private val RoomyHeight = 360.dp
+
+/** The caller's mark takes at most this share of the stage's height. */
+private const val MarkHeightShare = 0.4f
 
 /** An ended call's reason in a sentence; [who] is the other side's extension or name. */
 @Composable

@@ -472,6 +472,9 @@ internal class LinphoneSipEngine(private val context: Context, appVersion: Strin
     private fun transportOf(account: AccountId?) =
         account?.let { bound[it]?.spec }?.let { (it.outboundProxy ?: it.registrar).transport }
 
+    /** Linphone's capture turns this one upright: a plain view shows the sensor's buffer as is. */
+    override fun previewView(context: Any): Any? = (context as? Context)?.let(::PreviewTextureView)
+
     /** Posted to the Core thread: the screen calls this from the main one. */
     override fun attach(call: CallId, remote: Any?, preview: Any?) {
         handler.post { show(call, remote as? TextureView, preview as? TextureView) }
