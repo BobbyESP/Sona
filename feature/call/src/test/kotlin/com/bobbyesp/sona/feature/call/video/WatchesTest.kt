@@ -78,6 +78,51 @@ class WatchesTest {
     }
 
     @Test
+    fun `the other side's picture is taken on its first frame and given up after three without`() {
+        val watch = RemotePictureWatch()
+        assertFalse("negotiated is not seen", watch.update(expected = true, receivedFps = 0f))
+        assertFalse(watch.update(expected = true, receivedFps = null))
+        assertTrue(watch.update(expected = true, receivedFps = 15f))
+        assertTrue("a stall says nothing", watch.update(expected = true, receivedFps = 0f))
+        assertTrue(watch.update(expected = true, receivedFps = 0f))
+        assertTrue(watch.update(expected = true, receivedFps = 12f))
+        repeat(2) { assertTrue(watch.update(expected = true, receivedFps = 0f)) }
+        assertFalse(watch.update(expected = true, receivedFps = 0f))
+        assertTrue(watch.update(expected = true, receivedFps = 1f))
+        assertFalse("no longer expected", watch.update(expected = false, receivedFps = 30f))
+    }
+
+    @Test
+    fun `the stage shows the pictures only while there is one to see`() {
+        val mine = CallVideo(sending = true, receiving = true, remoteSending = false)
+        val theirs = CallVideo(sending = false, receiving = true, remoteSending = true)
+        val none = CallVideo(sending = false, receiving = true, remoteSending = false)
+
+        assertEquals(Stage.Caller, stageOf(null, remotePicture = true))
+        assertEquals(Stage.Caller, stageOf(call(CallState.Active, null), remotePicture = true))
+        assertEquals(
+            Stage.Video,
+            stageOf(call(CallState.Active, mine).copy(cameraOn = true), remotePicture = false),
+        )
+        assertEquals(
+            Stage.Video,
+            stageOf(call(CallState.Dialing, mine).copy(cameraOn = true), remotePicture = false),
+        )
+        assertEquals(Stage.Video, stageOf(call(CallState.Active, theirs), remotePicture = true))
+        assertEquals(
+            "negotiated, but no frame",
+            Stage.Caller,
+            stageOf(call(CallState.Active, theirs), remotePicture = false),
+        )
+        assertEquals(Stage.Caller, stageOf(call(CallState.Active, none), remotePicture = true))
+        assertEquals(Stage.Caller, stageOf(call(CallState.Incoming, theirs), remotePicture = true))
+        assertEquals(
+            Stage.Caller,
+            stageOf(call(CallState.OnHold, mine).copy(cameraOn = true), remotePicture = true),
+        )
+    }
+
+    @Test
     fun `the ring buffer keeps the last values, oldest first`() {
         val buffer = RingBuffer(3)
         assertArrayEquals(floatArrayOf(), buffer.toFloatArray(), 0f)

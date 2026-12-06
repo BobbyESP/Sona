@@ -3,7 +3,6 @@
     <string name="call_incoming_video">Videollamada entrante</string>
     <string name="call_answer_video">Responder con vídeo</string>
     <string name="call_answer_audio_only">Responder solo audio</string>
-    <string name="call_video">Vídeo</string>
     <string name="call_camera_on">Activar cámara</string>
     <string name="call_camera_off">Desactivar cámara</string>
     <string name="call_switch_camera">Cambiar de cámara</string>

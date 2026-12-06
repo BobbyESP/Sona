@@ -105,6 +105,11 @@ Built 2026-11-27 ([video.md](video.md)), tested on the JVM only; nothing seen on
       upright at 0, 90, 180 and 270.
 - [ ] The local preview: behind a ringing video call, on the tile while sent, stopped when no view
       shows it.
+- [ ] The preview on Linphone's `CaptureTextureView` (`PreviewTextureView`): upright at 0, 90 and
+      270, the front camera mirrored and the back one not, filling the tile cropped. If the front
+      one is not mirrored, mirror it in `:sip:linphone` (`scaleX = -1`, front only).
+- [ ] The call screen's stage going back to the caller when neither side sends a picture (a
+      client that keeps `sendrecv` with its camera off), and to the pictures on the first frame.
 - [ ] Telecom's `requestCallType` and the video call type on a watch or a car; the speaker taken
       once when video starts on the earpiece.
 - [ ] The `camera` foreground type: granted with the camera on, dropped when it goes off, a

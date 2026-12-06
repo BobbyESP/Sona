@@ -80,8 +80,8 @@ sealed class Version(val major: Int, val minor: Int, val patch: Int, val build: 
     }
 }
 
-// The one place the version is set. 1.0.0-beta.4 is code 10000104, below 1.0.0's 10000300.
-val currentVersion: Version = Version.Beta(major = 1, minor = 0, patch = 0, build = 4)
+// The one place the version is set. 1.0.0-beta.5 is code 10000105, below 1.0.0's 10000300.
+val currentVersion: Version = Version.Beta(major = 1, minor = 0, patch = 0, build = 5)
 
 extra.set("versionCode", currentVersion.toVersionCode())
 

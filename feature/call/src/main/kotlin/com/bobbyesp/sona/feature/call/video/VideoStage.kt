@@ -67,7 +67,6 @@ import com.bobbyesp.sona.calling.domain.Call
 import com.bobbyesp.sona.feature.call.CallerMark
 import com.bobbyesp.sona.feature.call.R
 import com.bobbyesp.sona.feature.call.statusWords
-import com.bobbyesp.sona.sip.api.CameraFacing
 import com.bobbyesp.sona.sip.api.VideoSize
 import com.bobbyesp.sona.sip.api.VideoSurfaces
 import kotlin.math.roundToInt
@@ -241,15 +240,13 @@ internal fun VideoStage(
             val localBig = swapped
             Box((if (localBig) big else tile).clipToBounds()) {
                 if (sending) {
-                    val mirrored = video.camera == CameraFacing.Front
-                    AspectVideo(video.sentSize, fill = fill || !localBig) {
-                        AndroidView(
-                            factory = { context -> TextureView(context).also { previewView = it } },
-                            onRelease = { if (previewView === it) previewView = null },
-                            // The front camera as in a mirror: on screen only, never as sent.
-                            update = { it.scaleX = if (mirrored) -1f else 1f },
-                        )
-                    }
+                    PreviewView(
+                        surfaces = surfaces,
+                        size = video.sentSize,
+                        fill = fill || !localBig,
+                        onView = { previewView = it },
+                        onRelease = { if (previewView === it) previewView = null },
+                    )
                 } else {
                     Placeholder(
                         call = null,
@@ -294,13 +291,37 @@ internal fun PreviewBackdrop(call: Call, modifier: Modifier = Modifier) {
         onDispose { surfaces.attach(call.id, null, null) }
     }
     Box(modifier.background(MaterialTheme.colorScheme.scrim).clipToBounds()) {
-        AspectVideo(call.video?.sentSize, fill = true) {
-            AndroidView(
-                factory = { context -> TextureView(context).also { previewView = it } },
-                onRelease = { if (previewView === it) previewView = null },
-                update = { it.scaleX = -1f },
-            )
-        }
+        PreviewView(
+            surfaces = surfaces,
+            size = call.video?.sentSize,
+            fill = true,
+            onView = { previewView = it },
+            onRelease = { if (previewView === it) previewView = null },
+        )
+    }
+}
+
+/**
+ * This side's camera: the engine's own view when it has one, which it turns upright, mirrors (the
+ * front camera, on screen only, never as sent) and fits itself; a plain [TextureView] laid out at
+ * [size] otherwise.
+ */
+@Composable
+private fun PreviewView(
+    surfaces: VideoSurfaces,
+    size: VideoSize?,
+    fill: Boolean,
+    onView: (TextureView) -> Unit,
+    onRelease: (TextureView) -> Unit,
+) {
+    AspectVideo(size, fill = fill) {
+        AndroidView(
+            factory = { context ->
+                val made = surfaces.previewView(context) as? TextureView
+                (made ?: TextureView(context)).also(onView)
+            },
+            onRelease = onRelease,
+        )
     }
 }
 

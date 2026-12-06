@@ -35,7 +35,9 @@ video is a second stream on the same call, never a second kind of call.
   `ipFamily`, `encryption`, `srtpSuite`. Linphone gives jitter and round trip in seconds; the
   mapper converts.
 - `VideoSurfaces.attach(call, remote: Any?, preview: Any?)`, a port of its own, callable from any
-  thread. On Android the handles are `TextureView`s (anything else is taken as none). The full
+  thread. On Android the handles are `TextureView`s (anything else is taken as none).
+  `VideoSurfaces.previewView(context)` makes the view this side's camera is drawn on, one the
+  engine turns upright and mirrors itself; `null` (the demo) takes a plain `TextureView`. The full
   flavor binds the Linphone engine (`SipEngine.linphoneVideoSurfaces()`): the remote view is the
   call's native window, the preview the Core's, and the preview runs while a preview view is
   attached to a call still going and the camera is allowed, whether it is sent or not (running it
@@ -112,7 +114,11 @@ What the user sees of it:
 - Front by default (found by Linphone's device name, `… Front`; the `StaticImage` stand-in is
   skipped); *Switch camera* picks the device facing the other way and applies it with a `null`
   update, without renegotiating.
-- The front preview is mirrored on screen (never in what is sent): the screen's job.
+- The preview is drawn on Linphone's own view (`PreviewTextureView`, a `CaptureTextureView` in
+  `:sip:linphone`, made by `VideoSurfaces.previewView`): Linphone's camera2 capture turns only that
+  view to the sensor's orientation and the display's rotation, and sets its aspect, filling it
+  cropped. On a plain `TextureView` the sensor's buffer showed on its side. The front camera is
+  mirrored on screen, never in what is sent: the engine's job, not the screen's.
 - `Core.deviceRotation` follows the display rotation (`setDeviceRotation`, taken to the nearest
   quarter turn), so the picture sent is upright.
 - Camera off is a direction change (`sendrecv`→`recvonly`): nothing is sent, which saves upload,
@@ -146,20 +152,29 @@ and the coordinator decides. Its logic is in pure functions, tested on the JVM
 │                       │you │ │  the preview tile: dragged, snaps to a corner, tap swaps
 │     the other side    └────┘ │
 │     (fill or fit: double tap)│
-│ ( 🎤  📷  ⟲  🔊  ⋮ )          │  frosted bar: mute, camera, switch, route, More
-│        ( ☎ hang up )         │
+│  ( 🎤   ⌨   🔊   📷   ⋮ )    │  the call's toolbar, frosted: the same as without video
+│         (  ☎  )              │
 └──────────────────────────────┘
 ```
 
-- **Layout**: `call.isVideo` takes `VideoCallScreen`; everything else stays the audio screen.
-  The other side's picture fills the stage (`VideoStage`), laid out at the aspect of
+- **Layout**: there is one call screen (`CallLayout`), audio or video: the top line, the stage
+  and the controls (`ControlDock`) keep their places; with pictures they float, frosted, over the
+  pictures behind (`VideoBackdrop`). Which stage shows is `CallUiState.stage`
+  (`stageOf`, `video/Watches.kt`): **`Video` only while there is a picture to see**, this side's
+  camera sent or the other side's frames arriving (`RemotePictureWatch`: taken on the first frame
+  received, given up after three seconds without one, so a stall changes nothing). A stream
+  negotiated with nothing sent (a client that keeps `sendrecv` with its camera off) stays on the
+  caller. `Call.isVideo` still says what the engine negotiated; the stage, what is seen. The
+  proximity lock and the controls fading follow the stage. The other side's picture fills the
+  stage (`VideoStage`), laid out at the aspect of
   `receivedSize` (`videoFrame`), cropped (fill) or whole (fit), toggled by a double tap. This
   side's camera is a floating tile (`MaterialTheme.shapes.large`) that follows the finger and,
   let go, snaps to the corner its centre is nearest, a fling carrying it further
   (`nearestCorner`), on the motion scheme's spatial spring; a tap swaps the two. Both views keep
   their place in the composition when they swap (only their modifiers change), so a swap never
-  builds a view again. The front camera is mirrored on screen (`TextureView.scaleX = -1`), never
-  in what is sent. While the other side sends nothing, or this side's camera is off, a
+  builds a view again. The preview is the engine's own view (`VideoSurfaces.previewView`), which
+  turns and mirrors itself; the screen sets no transform on it. While the other side sends
+  nothing, or this side's camera is off, a
   placeholder takes the picture's place: their mark on its Material shape, as on the audio
   screen, with what is happening ("Calling…", "Alice is not sending video", "Your camera is off").
 - **Surfaces**: two `TextureView`s in `AndroidView`s, handed to `VideoSurfaces.attach` in a
@@ -169,16 +184,17 @@ and the coordinator decides. Its logic is in pure functions, tested on the JVM
   to 270 included, which changes no configuration) to `coordinator.setDeviceRotation` through the
   ViewModel, once per change. `CallActivity` handles its own configuration changes (orientation,
   size), so turning the phone or entering Picture-in-Picture keeps the views.
-- **Controls** fade 4 seconds after the last touch in an answered video call
+- **Controls** fade 4 seconds after the last touch while pictures are shown
   (`CallUiState.controlsAutoHide`: not while *More*, the keypad or the statistics are open); a tap
-  on the picture brings them back, or hides them. On a frosted bar (`frosted`, over the stage's
-  `blurSource`): mute, camera on/off, switch camera (while the camera is sent), the audio route
-  (the same control as the audio screen's, drawn as an icon), *More* (statistics, keypad, hold or
-  resume) and hang up, which stays in reach when the rest has to scroll. Upright, the bar is at the
-  bottom; on a screen wider than tall it is a rail along the end edge. Every control is an icon
-  with its words for TalkBack, so nothing is cut at a large font.
-- **Audio calls** get a *Video* control (when `Capability.VideoCalls` and *Video calls* are on):
-  it turns the camera on (`setCameraOn(id, true)`), which adds video both ways.
+  on the picture brings them back, or hides them. They are the call's own, the same with or
+  without video and from dialing to the end: mute, keypad, the audio route, the camera (on or off;
+  while `Capability.VideoCalls` and *Video calls* are on) and *More* (hold or resume, switch
+  camera, statistics), on a frosted toolbar (`frosted`, over the stage's `blurSource`), hang up
+  below it. Upright, the toolbar is at the bottom; on a screen wider than tall it is a rail along
+  the end edge. The buttons shrink to fit rather than wrap or scroll. Every control is an icon
+  with its words for TalkBack, so nothing is cut at a large font. Turning the camera on in an
+  audio call (`setCameraOn(id, true)`) adds video both ways.
+- **The keypad** takes the stage's place, frosted over the pictures; the toolbar and hang up stay.
 - **The camera permission** is asked at the moment it is needed (turning the camera on, *Answer
   with video*, *Video call*); a refusal still sends the intent, the coordinator keeps the camera
   off and says why (`cameraBlocked`), and the screen shows it as a banner with its technical line
@@ -222,7 +238,8 @@ and the coordinator decides. Its logic is in pure functions, tested on the JVM
   that asks for the microphone and the camera, dials with video and opens the call screen
   (`LocalCallScreen`); not offered without the engine's capability or with video calls off.
 
-Only checkable on a device: Linphone's camera device names, the preview toggle during a call, the
+Only checkable on a device: the preview upright and mirrored on Linphone's `CaptureTextureView`
+at each rotation, Linphone's camera device names, the preview toggle during a call, the
 `null` update not sending a re-INVITE, Telecom's `requestCallType`, the angle Linphone expects for
 the display's rotation, the frost over a `TextureView`, Picture-in-Picture's entry and its
 actions, and the incoming call's camera behind it.

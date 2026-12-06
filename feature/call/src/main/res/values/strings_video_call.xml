@@ -4,7 +4,6 @@
     <string name="call_incoming_video">Incoming video call</string>
     <string name="call_answer_video">Answer with video</string>
     <string name="call_answer_audio_only">Answer audio only</string>
-    <string name="call_video">Video</string>
     <string name="call_camera_on">Turn on camera</string>
     <string name="call_camera_off">Turn off camera</string>
     <string name="call_switch_camera">Switch camera</string>
